@@ -1,0 +1,29 @@
+{
+  "uid": "market-metrics",
+  "title": "Market Metrics",
+  "tags": ["prometheus", "polymarket", "yfinance"],
+  "timezone": "browser",
+  "refresh": "15s",
+  "panels": [
+    {
+      "id": 1, "type": "timeseries", "title": "yfinance prices",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
+      "targets": [{"expr": "market_price", "legendFormat": "{{symbol}}", "refId": "A"}]
+    },
+    {
+      "id": 2, "type": "timeseries", "title": "Polymarket US YES price (crypto + commodities)",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0},
+      "targets": [{"expr": "polymarket_us_price", "legendFormat": "{{slug}}", "refId": "A"}]
+    },
+    {
+      "id": 3, "type": "table", "title": "Polymarket US — latest BBO",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 24, "x": 0, "y": 8},
+      "targets": [{
+        "expr": "polymarket_us_price, polymarket_us_best_bid, polymarket_us_best_ask, polymarket_us_spread, polymarket_us_open_interest",
+        "format": "table", "instant": true, "refId": "A"}]
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+[server]
+host = "127.0.0.1"
+port = 8000
+
+[yfinance]
+interval_seconds = 300
+# asset_type: equity | etf | index | crypto | commodity | fx
+symbols = [
+  { symbol = "AAPL", asset_type = "equity" },
+  { symbol = "MSFT", asset_type = "equity" },
+  { symbol = "SPY",  asset_type = "etf" },
+  { symbol = "^GSPC", asset_type = "index" },
+  { symbol = "BTC-USD", asset_type = "crypto" },
+  { symbol = "ETH-USD", asset_type = "crypto" },
+  { symbol = "GC=F", asset_type = "commodity" },   # gold
+  { symbol = "SI=F", asset_type = "commodity" },   # silver
+  { symbol = "CL=F", asset_type = "commodity" },   # crude oil
+  { symbol = "NG=F", asset_type = "commodity" },   # natural gas
+  { symbol = "^TNX", asset_type = "index" },       # 10-yr Treasury yield
+]
+
+[polymarket]
+base_url = "https://gateway.polymarket.us"
+scan_interval_seconds = 120  # full listing scan: quotes for ALL crypto/commodity markets
+interval_seconds = 3         # min spacing between watchlist /bbo requests (gateway allows ~5/15s)
+page_size = 500
+# Crypto & Commodities hub only (polymarket.us/hub/crypto-commodities):
+# *-updown-(5m|15m|1h|1d)-* markets for these assets (+ BTC ladders).
+# The gateway has no hub/category filter, so the hub is matched by slug pattern.
+hub_assets = ["btc", "eth", "sol", "xrp", "bnb", "hype", "doge", "zec", "gold", "silver"]
+include_ladders = true  # BTC: 150k, above-yr, hitprice, pricerange
+symbols = []          # /bbo watchlist: slugs to poll at /bbo for bid/ask depth + open interest
+                      # e.g. symbols = ["cpc-btc-150k-12-31-2026"]
+max_markets = 0       # 0 = no cap

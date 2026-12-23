@@ -1,0 +1,27 @@
+groups:
+  - name: market-metrics
+    rules:
+      - alert: ExporterSourceDown
+        expr: exporter_source_up == 0
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "market-metrics source {{ $labels.source }} failed its last poll"
+      - alert: StalePolymarketBBO
+        expr: time() - polymarket_us_last_update_timestamp_seconds > 90
+        for: 1m
+        labels: {severity: warning}
+        annotations:
+          summary: "No BBO update for {{ $labels.slug }} ({{ $labels.category }}/{{ $labels.commodity }})"
+      - alert: PolymarketWideSpread
+        expr: polymarket_us_spread > 0.05
+        for: 5m
+        labels: {severity: info}
+        annotations:
+          summary: "{{ $labels.slug }} spread {{ $value | printf \"%.3f\" }} > 0.05"
+      - alert: YFinancePriceDrop
+        expr: market_price_change_pct < -5
+        for: 0m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.symbol }} down {{ $value | printf \"%.1f\" }}% vs previous close"
