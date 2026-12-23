@@ -1,48 +1,67 @@
 # market-metrics
 
-FastAPI + Prometheus exporter for two sources:
+A FastAPI service that exposes market data as Prometheus metrics. It polls two sources:
 
-- **yfinance** — last close (and % change vs previous close) for a configured
-  symbol list, via one batched `yf.download` every `interval_seconds`.
-- **Polymarket US gateway** (`gateway.polymarket.us`, no auth) — YES price,
-  best bid/ask, spread, mid for the **Crypto & Commodities hub** markets,
-  plus a paced `/bbo` watchlist for bid/ask depth and open interest.
+- **yfinance** — the last close (and percent change vs the previous close) for a
+  configured list of symbols, fetched with one batched `yf.download` call every
+  `interval_seconds`.
+- **Polymarket US** (`gateway.polymarket.us`, no auth required) — for markets in
+  the Crypto & Commodities hub: the YES price, best bid/ask, spread, and mid.
+  It also polls `/bbo` at a paced rate for an explicit watchlist to get bid/ask
+  depth and open interest.
 
-Scrape `GET /metrics`, inspect `GET /api/state`, `GET /api/markets`,
-`GET /api/prices`, `GET /healthz`.
+Endpoints:
+
+| Endpoint | Returns |
+|---|---|
+| `GET /metrics` | Prometheus metrics (for scraping) |
+| `GET /api/state` | Exporter state |
+| `GET /api/markets` | Discovered Polymarket markets |
+| `GET /api/prices` | Current prices |
+| `GET /healthz` | Health check |
 
 ## Quick start
 
 ```bash
 uv sync
-cp config.toml .            # edit symbols / intervals as needed
-uv run python main.py      # or: uv run market-metrics --config config.toml
+cp config.toml .            # edit symbols and intervals as needed
+uv run python main.py       # or: uv run market-metrics --config config.toml
 ```
 
-Config is TOML only (default `./config.toml`, override with `--config` or
-`MARKET_METRICS_CONFIG`). See `config.toml`.
+Configuration is TOML only. The default file is `./config.toml`; override it
+with `--config` or the `MARKET_METRICS_CONFIG` environment variable. See
+`config.toml` for available options.
 
-## Design notes (verified live, 2026-12-20)
+## Design notes
 
-- **Crypto & Commodities hub only** (`polymarket.us/hub/crypto-commodities`).
-  The gateway has no hub/category filter (query params are ignored), and
-  `/v1/markets` entries carry no series slug — so the hub is identified by
-  slug pattern: `*-updown-(5m|15m|1h|1d)-*` for the assets in
-  `polymarket.hub_assets` (btc, eth, sol, xrp, bnb, hype, doge, zec, gold,
-  silver), plus BTC ladder events (150k, above-yr, hitprice, pricerange)
-  when `include_ladders` is set. The `commodity` label is the asset.
-  Strike markets (`*-above-day-*`) and macro markets (gas, beef, eggs)
-  are *not* in the hub and are excluded.
-- **`/bbo` is rate-limited to ~5 requests per 15 s** (429s, no
-  `Retry-After`). Polling ~1,500 markets via `/bbo` is infeasible, so:
-  breadth comes from full `/v1/markets` listing scans (`scan_interval_seconds`,
-  500/page, offset-paginated; pages embed `outcomePrices` + best bid/ask
-  quotes, matching live BBO), and `/bbo` is reserved for the explicit
-  `polymarket.symbols` watchlist, paced at `interval_seconds` with
-  exponential backoff on 429.
-- Listing pages are deduped by slug (page order is unstable between
-  calls). Stale series are pruned when markets expire/disappear.
-- Pollers keep last-good gauges on failure and set `exporter_source_up`.
+These behaviors were verified against the live gateway on 2026-12-20.
+
+**Hub filtering.** Only markets in the Crypto & Commodities hub
+(`polymarket.us/hub/crypto-commodities`) are exported. The gateway offers no
+hub or category filter — query params on the listing endpoint are ignored — and
+`/v1/markets` entries carry no series slug. So the exporter identifies hub
+markets by slug pattern instead: `*-updown-(5m|15m|1h|1d)-*` for the assets
+listed in `polymarket.hub_assets` (btc, eth, sol, xrp, bnb, hype, doge, zec,
+gold, silver), plus BTC ladder events (150k, above-yr, hitprice, pricerange)
+when `include_ladders` is set. The `commodity` label holds the asset. Strike
+markets (`*-above-day-*`) and macro markets (gas, beef, eggs) are not part of
+the hub and are excluded.
+
+**Why `/bbo` is only used for the watchlist.** The `/bbo` endpoint is rate
+limited to about 5 requests per 15 seconds and returns 429s without a
+`Retry-After` header. Polling the ~1,500 hub markets through it is not
+feasible, so the exporter splits the work:
+
+- Market breadth comes from full `/v1/markets` listing scans
+  (`scan_interval_seconds`, 500 markets per page, offset pagination). Listing
+  pages embed `outcomePrices` and best bid/ask quotes that match live BBO data.
+- `/bbo` is reserved for the explicit `polymarket.symbols` watchlist. It is
+  polled at `interval_seconds` with exponential backoff on 429s.
+
+**Scan behavior.** Listing pages are deduplicated by slug because page order is
+unstable between calls. Series for markets that expire or disappear are pruned.
+When a poll fails, the poller keeps the last good gauge values and sets
+`exporter_source_up` to 0.
 
 ## Metrics
 
@@ -59,14 +78,18 @@ Config is TOML only (default `./config.toml`, override with `--config` or
 | `polymarket_us_markets_discovered` | `category, commodity` | Count in current scan |
 | `exporter_source_up` | `source` | 1 if last poll succeeded |
 
-## Prometheus + Grafana
+## Prometheus and Grafana
+
+Run Prometheus with the bundled config, which scrapes `:8000` and loads
+`prometheus/alerts.yml`:
 
 ```bash
-prometheus --config.file=prometheus/prometheus.yml   # scrapes :8000, loads prometheus/alerts.yml
+prometheus --config.file=prometheus/prometheus.yml
 ```
 
-Import `grafana/dashboards/market-metrics.json` (datasource UID `prometheus`).
-Alerts: source down, stale BBO (>90 s), wide spread, yfinance price drop.
+Import `grafana/dashboards/market-metrics.json` into Grafana (datasource UID
+`prometheus`). The bundled alerts cover: source down, stale BBO (>90 s), wide
+spread, and yfinance price drop.
 
 ## Docker
 
@@ -75,17 +98,17 @@ docker build -t market-metrics .
 docker run -d --name market-metrics -p 8000:8000 market-metrics
 ```
 
-The image bakes in `config.toml` and binds `0.0.0.0:8000` via
-`MARKET_METRICS_HOST`/`MARKET_METRICS_PORT`. To use a different config,
-mount it and point at it:
+The image bakes in `config.toml` and binds `0.0.0.0:8000` (controlled by
+`MARKET_METRICS_HOST` and `MARKET_METRICS_PORT`). To use a different config,
+mount it and point the exporter at it:
 
 ```bash
 docker run -d -p 8000:8000 -v ./my-config.toml:/app/config.toml market-metrics
 ```
 
 GitHub Actions (`.github/workflows/docker.yml`) builds and pushes
-`ghcr.io/<owner>/market-metrics` on pushes to `main` and `v*` tags
-(branches also get a `<branch>` tag; tags get `latest` on `main`).
+`ghcr.io/<owner>/market-metrics` on pushes to `main` and `v*` tags. Branch
+pushes also get a `<branch>` tag; pushes to `main` get `latest`.
 
 ```bash
 docker run -d --name market-metrics -p 8000:8000 ghcr.io/<owner>/market-metrics
